@@ -1,9 +1,11 @@
 import json
 import socket
+import threading
 
 from protocol import(
     StatusCode,
-    encode_packet
+    encode_packet,
+    encode_udp_packet,
 )
 
 from tcp_transport import(
@@ -12,6 +14,9 @@ from tcp_transport import(
 
 
 SERVER_ADDRESS = ("127.0.0.1", 9001)  # 一旦ローカル通信を想定
+
+token: str | None = None
+status_code: StatusCode | None = None
 
 
 while True:
@@ -138,3 +143,67 @@ except KeyboardInterrupt:
 
 except ValueError as error:
     print(f"サーバーから不正なレスポンスを受信しました。: {error}")
+
+
+def receive_udp_dgram(udp_socket: socket.socket) -> None:
+    while True:
+        try:
+            message_bytes, _ = udp_socket.recvfrom(4094)
+
+            message = message_bytes.decode("utf-8")
+
+            print(f"{message}\n")
+
+        except UnicodeDecodeError as error:
+            print(f"不正なメッセージを受信しました: {error}")
+
+        except OSError:
+            break
+
+
+if token is not None and status_code == StatusCode.SUCCESS:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_client_socket:
+            register_dgram = encode_udp_packet(
+                room_name=room_name,
+                token=token,
+                message=""
+            )
+
+            udp_client_socket.sendto(register_dgram, SERVER_ADDRESS)  # 空のメッセージを送信
+
+            # メッセージ受信スレッド
+            receive_thread = threading.Thread(
+                target=receive_udp_dgram,
+                args=(udp_client_socket,),
+                daemon=True     # デーモンスレッドしか動いていない場合終了する
+            )
+
+            receive_thread.start()
+            
+            while True:
+                while True:
+                    message = input("\n")
+
+                    if message.strip() == "":
+                        print("メッセージを入力してください。\n")
+                        continue
+
+                    break
+
+                relay_message = f"{user_name} : {message}"
+                if len(relay_message.encode("utf-8")) > 4094:
+                    print("メッセージのサイズが上限を超えました。")
+                    continue
+                
+                udp_dgram = encode_udp_packet(
+                    room_name=room_name,
+                    token=token,
+                    message=message
+                )
+
+                udp_client_socket.sendto(udp_dgram, SERVER_ADDRESS)
+
+    except KeyboardInterrupt:
+        print("ルームから退出しました")
+ 
