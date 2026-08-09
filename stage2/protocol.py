@@ -7,6 +7,11 @@ MAX_ROOM_NAME_SIZE = 255
 MAX_OPERATION_PAYLOAD_SIZE = 2 ** 29    # ヘッダーフィールドのサイズは29バイトで2 ** (8 * 29) - 1　バイトまで表現できるが仕様上2**29を最大値とする
 
 
+MAX_TOKEN_SIZE = 2 ** 8 - 1
+MAX_UDP_PACKET_SIZE = 4096
+MAX_UDP_BODY_SIZE = 4094
+
+
 class StatusCode(IntEnum):
     SUCCESS = 0  # 成功時
     ROOM_ALREADY_EXISTS = 1  # 作成したいルームが既に存在するとき
@@ -130,3 +135,62 @@ def encode_packet(operation: int, state: int, room_name: str, operation_payload_
     )
 
     return header_bytes + body_bytes
+
+
+def encode_udp_packet(
+        room_name: str,
+        token: str,
+        message: str
+) -> bytes:
+    """UDPデータグラムの作成"""
+
+    room_name_bytes = room_name.encode("utf-8")
+    room_name_size = len(room_name_bytes)
+
+    if not 1 <= room_name_size <= MAX_ROOM_NAME_SIZE:
+        raise ValueError("ルーム名が長すぎます。")
+
+    token_bytes = token.encode("utf-8")
+    token_size = len(token_bytes)
+
+    if not 1 <= token_size <= MAX_TOKEN_SIZE:
+        raise ValueError("不正なトークンです。")
+
+    message_bytes = message.encode("utf-8")
+
+    if len(message_bytes) > MAX_UDP_BODY_SIZE - (room_name_size + token_size):
+        raise ValueError("メッセージの容量が大きすぎます。")
+
+    header = room_name_size.to_bytes(length=1, byteorder="big") + token_size.to_bytes(length=1, byteorder="big")
+
+    return header + room_name_bytes + token_bytes + message_bytes
+
+
+def decode_udp_packet(data: bytes) -> tuple[str, str, str]:
+    """UDPソケットから受信したデータグラムをルーム名、トークン、メッセージに分割して返す"""
+
+    if not 2 < len(data) <= MAX_UDP_PACKET_SIZE:
+        raise ValueError("不正なUDPデータグラムです。")
+    
+    room_name_size = data[0]
+    token_size = data[1]
+
+    if room_name_size == 0:
+        raise ValueError("ルーム名の長さが不正です。")
+
+    if token_size == 0:
+        raise ValueError("トークンサイズが不正です。")
+
+    body_bytes = data[2:]
+
+    token_end = room_name_size + token_size
+
+    if len(body_bytes) < token_end:
+        raise ValueError("UDPデータグラムのサイズが不正です。")
+
+    room_name = body_bytes[:room_name_size].decode("utf-8")
+    token = body_bytes[room_name_size:token_end].decode("utf-8")
+    message = body_bytes[token_end:].decode("utf-8")
+
+    return room_name, token, message
+    
