@@ -186,11 +186,31 @@ class RoomManager:
         current_time = time.monotonic()
 
         timeout_udp_addresses: list[tuple[str, int]] = []
+        timeout_room_names: list[str] = []
 
         for room_name, room in self._rooms.items():
-            timeout_tokens: list[str] = []  # ループ中に要素を削除するとエラーが出る可能性があるため、一旦リストに保存
+            members = room["members"]
+            host_token = room["host_token"]
+            host_info = room["members"][host_token]
 
-            for token, user_info in room["members"].items():
+            if host_info["last_seen"] is not None and current_time - host_info["last_seen"] >= CLIENT_TIMEOUT:
+                # ホストがタイムアウトした場合、ルーム内のユーザー全員をタイムアウトにする
+                for user_info in members.values():
+                    udp_address = user_info["udp_address"]
+
+                    if udp_address is not None:
+                        timeout_udp_addresses.append(udp_address)
+
+                timeout_room_names.append(room_name)
+
+                continue
+
+            timeout_tokens: list[str] = []  
+
+            for token, user_info in members.items():
+                if token == host_token:
+                    continue
+
                 if user_info["last_seen"] is None: 
                     continue
 
@@ -199,8 +219,11 @@ class RoomManager:
                     timeout_udp_addresses.append(user_info["udp_address"])
 
             for token in timeout_tokens:
-                print(f"{room['members'][token]["user_name"]}が{room_name}から退出しました。")
+                print(f"{room['members'][token]['user_name']}が{room_name}から退出しました。")
                 del room["members"][token]
+
+        for timeout_room in timeout_room_names:
+            del self._rooms[timeout_room]
 
         return timeout_udp_addresses
 
