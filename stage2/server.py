@@ -1,6 +1,7 @@
 import json
 import socket
 import threading
+import time
 
 
 from tcp_transport import(
@@ -26,11 +27,13 @@ from room_manager import (
 SERVER_ADDRESS = "0.0.0.0"  # 全てのネットワークインターフェースから受け付ける
 SERVER_PORT = 9001
 
+DISCONNECT_MESSAGE = "__DISCONNECTED__"
+
 
 def run_tcp_server(rooms: RoomManager) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
         server_socket.bind((SERVER_ADDRESS, SERVER_PORT))
-        print("サーバーを起動します。")
+        print("TCPスレッドを起動します。")
 
         server_socket.listen(1)
 
@@ -148,6 +151,10 @@ def run_tcp_server(rooms: RoomManager) -> None:
 def run_udp_server(rooms: RoomManager) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_server_socket:
         udp_server_socket.bind((SERVER_ADDRESS, SERVER_PORT))
+        print("UDPスレッドを起動します。")
+
+        udp_server_socket.settimeout(1.0)
+        last_timeout_check = time.monotonic()
 
         while True:
             try:
@@ -176,6 +183,12 @@ def run_udp_server(rooms: RoomManager) -> None:
                     print(f"不正なクライアントです。: {error}")
                     continue
 
+                # 最終送信時刻を更新
+                rooms.update_last_seen(
+                    room_name=room_name,
+                    token=token
+                )
+
                 relay_addresses = rooms.get_relay_addresses(
                         room_name=room_name,
                         sender_token=token
@@ -198,6 +211,23 @@ def run_udp_server(rooms: RoomManager) -> None:
 
             except ValueError as error:
                 print(f"不正なUDPデータグラムを受信しました: {error}")
+
+            except socket.timeout:
+                pass
+
+            # continueでループの最初に戻る前に以下の処理が実行される
+            finally:
+                current_time = time.monotonic()
+
+                # ループのたびにタイムアウト処理をすると計算量が多くなるため1秒に設定する
+                if current_time - last_timeout_check >= 1.0:
+                    timeout_addresses =  rooms.remove_timeout_clients()
+
+                    message = DISCONNECT_MESSAGE.encode("utf-8")
+                    for udp_address in timeout_addresses:
+                        udp_server_socket.sendto(message, udp_address)
+
+                    last_timeout_check = current_time
 
 
 def main() -> None:

@@ -1,10 +1,12 @@
 import secrets  # 機密を扱うために安全な乱数を生成
+import time
 from typing import Any
 
 
-# Exceptionを継承した独自例外
-# 後々、ルーム作成などに失敗した場合に、クライアントに対応するステータスコードを返す必要があるために
-# エラーを明確にしておく。
+CLIENT_TIMEOUT = 30.0
+
+
+# ステータスコードに対応した独自例外を定義
 class RoomAlreadyExistsError(Exception):
     """作成したいルーム名が既に存在するときに投げる例外"""
     pass
@@ -50,7 +52,8 @@ class RoomManager:
                 host_token : {      # UDPパケットのボディは room_name | token | message　のためトークンをキーとしてメンバーを管理する
                     "user_name" : user_name,
                     "ip_address" : ip_address,
-                    "udp_address" : None        
+                    "udp_address" : None,
+                    "last_seen" : None       
                 }                               
             }                                   
         }
@@ -82,7 +85,8 @@ class RoomManager:
         room["members"][user_token] = {
             "user_name" : user_name,
             "ip_address" : ip_address,
-            "udp_address" : None
+            "udp_address" : None,
+            "last_seen" : None
         }
 
         return user_token
@@ -93,7 +97,7 @@ class RoomManager:
             token: str,
             udp_address: tuple[str, int]
     ) -> None:
-        """トークンとIPアドレスを検証し、ユーザーのUDPアドレスを登録する"""
+        """トークンとIPアドレスを検証し、ユーザーのUDPアドレスを登録する。また登録時間も記録する。"""
 
         if room_name not in self._rooms:
             raise ValueError("不正なルーム名です。")
@@ -110,6 +114,8 @@ class RoomManager:
 
         if member["udp_address"] is None:
             member["udp_address"] = udp_address
+
+        member["last_seen"] = time.monotonic()  # 登録時間を記録
 
     def validate_udp_client(
             self,
@@ -164,3 +170,42 @@ class RoomManager:
         """メッセージ送信者のユーザー名を取得する"""
         
         return self._rooms[room_name]["members"][token]["user_name"]
+
+    def update_last_seen(
+            self,
+            room_name: str,
+            token: str
+    ) -> None:
+        """UDPデータグラムの送信時刻を更新する"""
+
+        self._rooms[room_name]["members"][token]["last_seen"] = time.monotonic()
+
+    def remove_timeout_clients(self) -> list[tuple[str, int]]:
+        """最終送信時刻から一定時間経過したクライアントを削除し、そのUDPアドレスを返す"""
+
+        current_time = time.monotonic()
+
+        timeout_udp_addresses: list[tuple[str, int]] = []
+
+        for room_name, room in self._rooms.items():
+            timeout_tokens: list[str] = []  # ループ中に要素を削除するとエラーが出る可能性があるため、一旦リストに保存
+
+            for token, user_info in room["members"].items():
+                if user_info["last_seen"] is None: 
+                    continue
+
+                if current_time - user_info["last_seen"] >= CLIENT_TIMEOUT:
+                    timeout_tokens.append(token)
+                    timeout_udp_addresses.append(user_info["udp_address"])
+
+            for token in timeout_tokens:
+                print(f"{room['members'][token]["user_name"]}が{room_name}から退出しました。")
+                del room["members"][token]
+
+        return timeout_udp_addresses
+
+
+                    
+
+
+          
