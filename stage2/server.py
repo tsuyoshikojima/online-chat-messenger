@@ -30,15 +30,24 @@ SERVER_PORT = 9001
 DISCONNECT_MESSAGE = "__DISCONNECTED__"
 
 
-def run_tcp_server(rooms: RoomManager) -> None:
+def run_tcp_server(
+        rooms: RoomManager,
+        stop_event: threading.Event
+) -> None:
+    
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
         server_socket.bind((SERVER_ADDRESS, SERVER_PORT))
         print("TCPスレッドを起動します。")
 
         server_socket.listen(1)
 
-        while True:
-            connection, client_address = server_socket.accept()
+        server_socket.settimeout(1.0)
+
+        while not stop_event.is_set():
+            try:
+                connection, client_address = server_socket.accept()
+            except socket.timeout:
+                continue
 
             try:
                 with connection:
@@ -148,7 +157,11 @@ def run_tcp_server(rooms: RoomManager) -> None:
                 print(f"ソケット通信でエラーが発生しました。: {error}")
 
 
-def run_udp_server(rooms: RoomManager) -> None:
+def run_udp_server(
+        rooms: RoomManager,
+        stop_event: threading.Event
+) -> None:
+    
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_server_socket:
         # ソケットの設定値を変更
         udp_server_socket.setsockopt(
@@ -163,7 +176,7 @@ def run_udp_server(rooms: RoomManager) -> None:
         udp_server_socket.settimeout(1.0)
         last_timeout_check = time.monotonic()
 
-        while True:
+        while not stop_event.is_set():
             try:
                 data_bytes, client_address = udp_server_socket.recvfrom(4096)
 
@@ -238,27 +251,36 @@ def run_udp_server(rooms: RoomManager) -> None:
 
 
 def main() -> None:
+    
+    rooms = RoomManager()
+
+    stop_event = threading.Event()
+
+    tcp_thread = threading.Thread(
+        target=run_tcp_server,
+        args=(rooms,stop_event)
+    )
+
+    udp_thread = threading.Thread(
+        target=run_udp_server,
+        args=(rooms,stop_event)
+    )
+
+    tcp_thread.start()
+    udp_thread.start()
+
     try:
-        rooms = RoomManager()
-
-        tcp_thread = threading.Thread(
-            target=run_tcp_server,
-            args=(rooms,)
-        )
-
-        udp_thread = threading.Thread(
-            target=run_udp_server,
-            args=(rooms,)
-        )
-
-        tcp_thread.start()
-        udp_thread.start()
-
-        tcp_thread.join()  # メインスレッドにtcpとudpのスレッドが終了するまで待機してもらう
-        udp_thread.join()
+        while tcp_thread.is_alive() or udp_thread.is_alive():
+            tcp_thread.join(timeout=0.5)  # メインスレッドにtcpとudpのスレッドが終了するまで待機してもらう
+            udp_thread.join(timeout=0.5)
 
     except KeyboardInterrupt:
-        print("\nサーバーを終了します。")
+        print("\nサーバーを停止します。")
+        stop_event.set()
+
+        tcp_thread.join()
+        udp_thread.join()
+
 
 if __name__ == "__main__":
     main()
