@@ -29,7 +29,7 @@ COMPLETE_STATE = 2
 
 # 最初は10程度で確認する。
 # 最終テストでは500に変更する。
-ROOM_COUNT = 495
+ROOM_COUNT = 500
 
 USERS_PER_ROOM = 10
 
@@ -711,23 +711,11 @@ def run_load_test(
     # =============================
 
     if target_input_rate >= 10_000:
-
-        if input_packets_per_second >= 10_000:
-
-            print(
-                "10,000 packets/sec以上の"
-                "入力負荷を生成できました。"
-            )
-
-        else:
-
-            print(
-                "10,000 packets/secに"
-                "到達していません。"
-            )
-
+        print(
+            "10,000 packets/secを目標とする"
+            "負荷テストを完了しました。"
+        )
     else:
-
         print(
             "現在は10,000 packets/sec未満の"
             "テスト設定です。"

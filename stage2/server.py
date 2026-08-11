@@ -150,6 +150,13 @@ def run_tcp_server(rooms: RoomManager) -> None:
 
 def run_udp_server(rooms: RoomManager) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_server_socket:
+        # ソケットの設定値を変更
+        udp_server_socket.setsockopt(
+            socket.SOL_SOCKET,      # ソケットそのもに関する設定
+            socket.SO_RCVBUF,       # ソケットの受信バッファサイズ
+            4 * 1024 * 1024,
+        )
+
         udp_server_socket.bind((SERVER_ADDRESS, SERVER_PORT))
         print("UDPスレッドを起動します。")
 
@@ -231,24 +238,27 @@ def run_udp_server(rooms: RoomManager) -> None:
 
 
 def main() -> None:
-    rooms = RoomManager()
+    try:
+        rooms = RoomManager()
 
-    tcp_thread = threading.Thread(
-        target=run_tcp_server,
-        args=(rooms,)
-    )
+        tcp_thread = threading.Thread(
+            target=run_tcp_server,
+            args=(rooms,)
+        )
 
-    udp_thread = threading.Thread(
-        target=run_udp_server,
-        args=(rooms,)
-    )
+        udp_thread = threading.Thread(
+            target=run_udp_server,
+            args=(rooms,)
+        )
 
-    tcp_thread.start()
-    udp_thread.start()
+        tcp_thread.start()
+        udp_thread.start()
 
-    tcp_thread.join()  # メインスレッドにtcpとudpのスレッドが終了するまで待機してもらう
-    udp_thread.join()
+        tcp_thread.join()  # メインスレッドにtcpとudpのスレッドが終了するまで待機してもらう
+        udp_thread.join()
 
+    except KeyboardInterrupt:
+        print("\nサーバーを終了します。")
 
 if __name__ == "__main__":
     main()
