@@ -228,9 +228,11 @@ class RoomManager:
                         timeout_udp_addresses.append(user_info["udp_address"])
 
                 for token in timeout_tokens:
+                    print(f"{room['members'][token]['user_name']}をタイムアウトにより{room_name}から削除しました。")
                     del room["members"][token]
 
             for timeout_room in timeout_room_names:
+                print(f"ホストのタイムアウトにより{timeout_room}を削除しました。")
                 del self._rooms[timeout_room]
 
         return timeout_udp_addresses
