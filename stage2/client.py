@@ -15,7 +15,7 @@ from tcp_transport import(
 )
 
 
-SERVER_ADDRESS = ("127.0.0.1", 9001)  # 一旦ローカル通信を想定
+SERVER_ADDRESS = ("127.0.0.1", 9001)  # ローカル通信を想定
 
 DISCONNECT_MESSAGE = "__DISCONNECTED__"
 
